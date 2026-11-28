@@ -72,12 +72,20 @@ current_live() {
 }
 
 # Wall-clock budgets. Pre-switch stages are safe to abandon (the previous deployment stays live),
-# but once traffic moves the script must keep enough of the job's 60 minutes to verify and, if
-# needed, roll back and verify again (2 x 330s budgets plus call overruns, about 20 minutes).
-# So traffic is never switched after RELEASE_SWITCH_DEADLINE seconds of script time.
+# but once traffic moves the script must keep enough of the job to verify and, if needed, roll
+# back and verify again. The switch deadline is derived from the same limits the post-switch path
+# uses, so raising a timeout or budget moves the deadline earlier instead of eating the margin.
+# RELEASE_JOB_SECONDS must match the release job's timeout-minutes in .github/workflows/stagex.yml.
 provision_budget=${TVC_PROVISION_BUDGET:-600}
 replicas_budget=${TVC_REPLICAS_BUDGET:-600}
-switch_deadline=${RELEASE_SWITCH_DEADLINE:-2100}
+verify_budget=${TVC_VERIFY_BUDGET:-330}
+call_max=$(( ${TVC_CALL_TIMEOUT:-120} + 10 ))                   # timeout -k 10
+poll_max=$(( ${TVC_POLL_TIMEOUT:-30} + 10 ))
+verify_max=$(( verify_budget + 2 * poll_max + 10 + 10 ))       # budget + one attempt's overrun
+#            live read  switch      3 rechecks         verify        rollback     verify again
+post_switch=$(( poll_max + call_max + 3 * poll_max + 20 + verify_max + call_max + verify_max ))
+# 300s covers the job's steps before this script (checkout, tvc install, artifact download).
+switch_deadline=${RELEASE_SWITCH_DEADLINE:-$(( ${RELEASE_JOB_SECONDS:-3600} - 300 - post_switch ))}
 
 # The live deployment comes from `app list`, not `app status`: Turnkey answers app status with a 500
 # for an app that has never had a deployment, which can't be told apart from a real failure. Any
@@ -212,16 +220,24 @@ if [ "${live}" != "${deploy_id}" ]; then
       [ "${check}" -eq 3 ] || sleep 10
     done
     if [ -n "${live}" ] && [ "${live}" != "${deploy_id}" ]; then
-      echo "::error::set-live-deploy for ${deploy_id} failed and Turnkey still reported ${live} live after 3 checks over 20s. If the request lands later, ${deploy_id} goes live unverified: check tvc app list, and restore with tvc app set-live-deploy --deploy-id ${live}"
+      if [ -n "${previous}" ]; then
+        restore="restore with tvc app set-live-deploy --deploy-id ${previous}"
+      else
+        restore="there is no previous deployment to restore"
+      fi
+      echo "::error::set-live-deploy for ${deploy_id} failed and Turnkey still reported ${live} live after 3 checks over 20s. If the request lands later, ${deploy_id} goes live unverified: check tvc app list; ${restore}"
       summary "failed to switch traffic"
       exit 1
     fi
     echo "set-live-deploy for ${deploy_id} reported failure, but the live deployment is ${live:-unknown}; verifying and rolling back if needed"
+  else
+    echo "live deployment set to ${deploy_id}"
   fi
+else
+  echo "${deploy_id} is already the live deployment"
 fi
-echo "live deployment set to ${deploy_id}"
 
-if ! TVC_CALL_TIMEOUT="${TVC_POLL_TIMEOUT:-30}" wait_for_live_deployment "${app_id}" "${deploy_id}" "${health_url}"; then
+if ! TVC_CALL_TIMEOUT="${TVC_POLL_TIMEOUT:-30}" wait_for_live_deployment "${app_id}" "${deploy_id}" "${health_url}" "${verify_budget}"; then
   echo "${deploy_id} did not become live and healthy within the routing verification window"
   if [ -n "${previous}" ] && [ "${previous}" != "${deploy_id}" ]; then
     # A failed rollback must still reach the summary and exit below, not stop under set -e.
@@ -230,7 +246,7 @@ if ! TVC_CALL_TIMEOUT="${TVC_POLL_TIMEOUT:-30}" wait_for_live_deployment "${app_
       echo "::error::rollback to ${previous} failed; Turnkey reports live deployment ${live}; manual attention required"
     else
       echo "rollback to ${previous} accepted; ${deploy_id} left for inspection"
-      if ! TVC_CALL_TIMEOUT="${TVC_POLL_TIMEOUT:-30}" wait_for_live_deployment "${app_id}" "${previous}" "${health_url}"; then
+      if ! TVC_CALL_TIMEOUT="${TVC_POLL_TIMEOUT:-30}" wait_for_live_deployment "${app_id}" "${previous}" "${health_url}" "${verify_budget}"; then
         echo "::error::rollback health could not be verified; manual attention required"
       fi
     fi
@@ -241,8 +257,14 @@ if ! TVC_CALL_TIMEOUT="${TVC_POLL_TIMEOUT:-30}" wait_for_live_deployment "${app_
   exit 1
 fi
 
+# The release has succeeded by now, so a failed cleanup is a warning, not a failed job.
 if [ -n "${previous}" ] && [ "${previous}" != "${deploy_id}" ]; then
-  tvc_quiet deploy delete --deploy-id "${previous}"
-  echo "deleted previous deployment ${previous} (restorable with tvc deploy restore)"
+  if tvc_quiet deploy delete --deploy-id "${previous}"; then
+    echo "deleted previous deployment ${previous} (restorable with tvc deploy restore)"
+  else
+    echo "::warning::${deploy_id} is live, but deleting the previous deployment ${previous} failed; delete it by hand with tvc deploy delete --deploy-id ${previous}"
+    summary "live (previous deployment ${previous} not deleted)"
+    exit 0
+  fi
 fi
 summary "live"
