@@ -1411,12 +1411,12 @@ mod tests {
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     }
 
-    /// An older client still sends the retired authorizer's signature; it is read and ignored.
     /// A Midnight splice-in (orange-grove ENG-2155), end to end: the borrower offers with the
     /// loan's funding output as a DLC input beside a new coin, Lygos accepts staking nothing, and
     /// the DLC binds a successor announcement (no `not-minted`, mint deadline 0). The transcript
     /// is the one orange-grove's wallet builds (`tests/fixtures/midnight-splice-in.json`, from its
-    /// DLC testkit), proven in a regtest block of its own with one block on top. The receipt is a
+    /// DLC testkit; `tests/fixtures/midnight-splice-in.md` says how to make it again), proven in a
+    /// regtest block of its own with one block on top. The receipt is a
     /// successor's: it never expires, and it names the old funding output among its inputs, which
     /// is what `Originator.splice` requires (`NotSuccessor` otherwise).
     #[test]
@@ -1446,6 +1446,7 @@ mod tests {
                 version: Version::TWO,
                 prev_blockhash: prev,
                 merkle_root: root,
+                // A block time after the announcement's `announcedAt` (1_789_000_000).
                 time: 1_789_100_000,
                 bits: CompactTarget::from_consensus(0x207f_ffff),
                 nonce: 0,
@@ -1496,6 +1497,7 @@ mod tests {
         let predecessor: OutPoint = text("predecessor").parse().expect("outpoint");
         assert_eq!(answer["expiresAt"], 0, "a successor receipt never expires");
         assert_eq!(answer["sats"], number("totalCollateral"));
+        // One block on top of the lock's.
         assert_eq!(answer["confirmations"], 1);
         assert_eq!(
             answer["claimId"],
@@ -1519,13 +1521,18 @@ mod tests {
             "{inputs:?}"
         );
 
-        // The same transcript is no first mint: with a mint deadline the event id is another
-        // announcement's, and the successor's outcome list has no `not-minted`.
+        // The same transcript is no first mint: a first mint's outcome list must open with
+        // `not-minted`, and a successor's has none.
         let mut first_mint = request;
         first_mint.mint_deadline = 1_790_000_000;
-        assert!(attest(&config, &first_mint).is_err());
+        let error = attest(&config, &first_mint).expect_err("not a first mint");
+        assert!(
+            error.contains("first outcome must be not-minted"),
+            "{error}"
+        );
     }
 
+    /// An older client still sends the retired authorizer's signature; it is read and ignored.
     #[test]
     fn a_request_may_still_carry_the_retired_authorization() {
         let mut body = json!({
