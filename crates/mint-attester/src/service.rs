@@ -1412,6 +1412,120 @@ mod tests {
     }
 
     /// An older client still sends the retired authorizer's signature; it is read and ignored.
+    /// A Midnight splice-in (orange-grove ENG-2155), end to end: the borrower offers with the
+    /// loan's funding output as a DLC input beside a new coin, Lygos accepts staking nothing, and
+    /// the DLC binds a successor announcement (no `not-minted`, mint deadline 0). The transcript
+    /// is the one orange-grove's wallet builds (`tests/fixtures/midnight-splice-in.json`, from its
+    /// DLC testkit), proven in a regtest block of its own with one block on top. The receipt is a
+    /// successor's: it never expires, and it names the old funding output among its inputs, which
+    /// is what `Originator.splice` requires (`NotSuccessor` otherwise).
+    #[test]
+    fn issues_a_successor_receipt_for_a_midnight_splice_in() {
+        use bitcoin::block::{Header, Version};
+        use bitcoin::consensus::encode::serialize_hex;
+        use bitcoin::hashes::Hash;
+        use bitcoin::{BlockHash, CompactTarget, OutPoint, Transaction, TxMerkleNode};
+
+        let fixture: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/midnight-splice-in.json"))
+                .expect("fixture");
+        let text = |name: &str| fixture[name].as_str().expect(name).to_owned();
+        let number = |name: &str| fixture[name].as_u64().expect(name);
+        let config = Config {
+            network: Network::Regtest,
+            allow_insecure_network: true,
+            lygos_funding_pubkey: text("lygosFundingPubkey").parse().expect("key"),
+            oracle_keys: text("oracleKey").parse().expect("oracle key"),
+            ..config()
+        };
+
+        // The splice alone in a mined regtest block, and one block on top.
+        let tx: Transaction = deserialize_hex(&text("fundTx")).expect("tx");
+        let mine = |prev: BlockHash, root: TxMerkleNode| {
+            let mut header = Header {
+                version: Version::TWO,
+                prev_blockhash: prev,
+                merkle_root: root,
+                time: 1_789_100_000,
+                bits: CompactTarget::from_consensus(0x207f_ffff),
+                nonce: 0,
+            };
+            while header.validate_pow(header.target()).is_err() {
+                header.nonce += 1;
+            }
+            header
+        };
+        let lock_block = mine(
+            BlockHash::all_zeros(),
+            TxMerkleNode::from_raw_hash(tx.compute_txid().to_raw_hash()),
+        );
+        let on_top = mine(lock_block.block_hash(), TxMerkleNode::all_zeros());
+        let liquidator = &fixture["liquidators"][0];
+        let request = AttestRequest {
+            offer: text("offer"),
+            accept: text("accept"),
+            sign: text("sign"),
+            tx: text("fundTx"),
+            tx_index: 0,
+            merkle_branch: Vec::new(),
+            headers: vec![serialize_hex(&lock_block), serialize_hex(&on_top)],
+            market: text("market"),
+            chain_id: number("chainId"),
+            originator: text("originator"),
+            controller: text("controller"),
+            mint_deadline: number("mintDeadline"),
+            announced_at: number("announcedAt"),
+            request_id: text("requestId"),
+            liquidators: vec![LiquidatorEntry {
+                address: liquidator["address"].as_str().expect("address").to_owned(),
+                script_hash: liquidator["scriptHash"].as_str().expect("hash").to_owned(),
+                salt: liquidator["salt"]
+                    .as_str()
+                    .expect("salt")
+                    .trim_start_matches("0x")
+                    .to_owned(),
+            }],
+            verifier: format!("0x{}", hex::encode([0x11; 20])),
+            authorization: None,
+        };
+        assert_eq!(request.mint_deadline, 0, "a successor's request");
+
+        let answer = attest(&config, &request).expect("a successor receipt");
+        let hex0x = |bytes: &[u8]| format!("0x{}", hex::encode(bytes));
+        let vout = u32::try_from(number("fundVout")).expect("vout");
+        let predecessor: OutPoint = text("predecessor").parse().expect("outpoint");
+        assert_eq!(answer["expiresAt"], 0, "a successor receipt never expires");
+        assert_eq!(answer["sats"], number("totalCollateral"));
+        assert_eq!(answer["confirmations"], 1);
+        assert_eq!(
+            answer["claimId"],
+            hex0x(&crate::spv::claim_id(
+                Network::Regtest,
+                &OutPoint::new(tx.compute_txid(), vout)
+            ))
+        );
+        let inputs: Vec<String> = answer["inputClaimIds"]
+            .as_array()
+            .expect("input claim ids")
+            .iter()
+            .map(|id| id.as_str().expect("id").to_owned())
+            .collect();
+        assert_eq!(inputs.len(), 2, "the old funding output and the new coin");
+        assert!(
+            inputs.contains(&hex0x(&crate::spv::claim_id(
+                Network::Regtest,
+                &predecessor
+            ))),
+            "{inputs:?}"
+        );
+
+        // The same transcript is no first mint: with a mint deadline the event id is another
+        // announcement's, and the successor's outcome list has no `not-minted`.
+        let mut first_mint = request;
+        first_mint.mint_deadline = 1_790_000_000;
+        assert!(attest(&config, &first_mint).is_err());
+    }
+
     #[test]
     fn a_request_may_still_carry_the_retired_authorization() {
         let mut body = json!({
