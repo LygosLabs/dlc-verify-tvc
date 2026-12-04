@@ -6,21 +6,12 @@
   "manifestSetParams": {
     "name": "lygos-mint-attester-mainnet-operators",
     "threshold": 2,
-    "newOperators": [
-      {
-        "name": "REPLACE_WITH_LYGOS_OPERATOR_1_NAME",
-        "publicKey": "REPLACE_WITH_LYGOS_OPERATOR_1_PUBLIC_KEY"
-      },
-      {
-        "name": "REPLACE_WITH_LYGOS_OPERATOR_2_NAME",
-        "publicKey": "REPLACE_WITH_LYGOS_OPERATOR_2_PUBLIC_KEY"
-      },
-      {
-        "name": "REPLACE_WITH_LYGOS_OPERATOR_3_NAME",
-        "publicKey": "REPLACE_WITH_LYGOS_OPERATOR_3_PUBLIC_KEY"
-      }
-    ],
-    "existingOperatorIds": []
+    "newOperators": [],
+    "existingOperatorIds": [
+      "REPLACE_WITH_OPERATOR_1_ID",
+      "REPLACE_WITH_OPERATOR_2_ID",
+      "REPLACE_WITH_OPERATOR_3_ID"
+    ]
   },
   "shareSetId": null,
   "shareSetParams": {
@@ -28,7 +19,9 @@
     "threshold": 2,
     "newOperators": [],
     "existingOperatorIds": [
-      "REPLACE_WITH_OPERATOR_IDS_AFTER_CREATION"
+      "REPLACE_WITH_OPERATOR_1_ID",
+      "REPLACE_WITH_OPERATOR_2_ID",
+      "REPLACE_WITH_OPERATOR_3_ID"
     ]
   },
   "dangerousEnableDebugModeDeployments": false

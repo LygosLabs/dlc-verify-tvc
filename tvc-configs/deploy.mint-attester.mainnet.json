@@ -9,7 +9,7 @@
     "--network", "mainnet",
     "--lygos-funding-pubkey", "REPLACE_WITH_MAINNET_MIDNIGHT_FORDEFI_FUNDING_PUBKEY",
     "--midnight-oracle-keys", "REPLACE_WITH_MAINNET_MIDNIGHT_ORACLE_KEYS",
-    "--min-confirmations", "6"
+    "--min-confirmations", "1"
   ],
   "expectedPivotDigest": "REPLACE_WITH_EXECUTABLE_DIGEST",
   "dangerousDeployDebugMode": false,

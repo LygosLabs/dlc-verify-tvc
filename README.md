@@ -107,7 +107,7 @@ Build the image with `make out/mint-attester/index.json`. CI publishes it as `gh
 | `dev` | staging | mutinynet (signet) | `app.mint-attester.staging.json` | `release.mint-attester.staging.json` | hosted operators, automatic |
 | `master` | production | mainnet | `app.mint-attester.mainnet.json` | `release.mint-attester.mainnet.json` | two YubiKey operators, by hand |
 
-Staging on Mutinynet is the one test enclave. It pins a Fordefi funding key like mainnet, and differs only in its network, `--allow-insecure-network` and `--min-confirmations 1` (mainnet 6). There is no testnet4 attester; the old `mint-attester-testnet4` app was deleted on 2026-11-05.
+Staging on Mutinynet is the one test enclave. It pins a Fordefi funding key like mainnet, and differs only in its network and `--allow-insecure-network`. Both run `--min-confirmations 1`. There is no testnet4 attester; the old `mint-attester-testnet4` app was deleted on 2026-11-05.
 
 Every deployment runs one replica (`replicas` in the deploy config) on Turnkey's default instance size; the attester is idle almost all the time. The deploy configs set no `instanceSizeCpus` or `instanceSizeRam`: Turnkey refuses them until it enables the `ENCLAVE_SIZE` feature for the org. Once it does, add `"instanceSizeCpus": 2, "instanceSizeRam": 1`, the smallest size `tvc` allows. One replica means no failover: a replacement enclave needs its quorum-key shares provisioned again, which the hosted operators do on staging and two YubiKey operators must do by hand on mainnet, so mainnet attests nothing until they do.
 
@@ -141,7 +141,7 @@ Recommended channel: `#turnkey-deploys`, alongside `#oracle-deploys`. Create a S
 
 ### Creating an environment
 
-Once per environment, from `tvc-configs/*.mint-attester.example.json`. For mainnet, each operator first sets up a YubiKey with [OPERATOR_YUBIKEY.md](OPERATOR_YUBIKEY.md).
+Once per environment, from `tvc-configs/*.mint-attester.example.json`. For mainnet, each operator first sets up a YubiKey with [OPERATOR_YUBIKEY.md](OPERATOR_YUBIKEY.md). The mainnet run, step by step, is in [MAINNET_DEPLOY.md](MAINNET_DEPLOY.md).
 
 1. Generate the quorum key, split 2-of-3 to the operators. Write both files outside the repository; the metadata file holds the encrypted shares.
    ```bash
