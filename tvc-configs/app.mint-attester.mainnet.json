@@ -1,28 +1,46 @@
 {
   "name": "mint-attester-mainnet",
-  "quorumPublicKey": "REPLACE_WITH_MAINNET_QUORUM_PUBLIC_KEY",
+  "quorumPublicKey": "04ffbbddc6324c7b562b624a74133fc7fa002830d2fb3bf4f456b1a856b0b2fbb83fc50619645be86f59200f5f83759b379f7a03805186b8601f13409df36e5521045c5ebe3f1286dbc1c26d5b749ca68974d94d28598ab5402bd14f0d0c22253e7e6f5610a723f05c626cc6f2e193410dbb095f1a7b950f4f6865a18c47c37b8004",
   "enableEgress": false,
   "manifestSetId": null,
   "manifestSetParams": {
     "name": "lygos-mint-attester-mainnet-operators",
     "threshold": 2,
-    "newOperators": [],
-    "existingOperatorIds": [
-      "REPLACE_WITH_OPERATOR_1_ID",
-      "REPLACE_WITH_OPERATOR_2_ID",
-      "REPLACE_WITH_OPERATOR_3_ID"
-    ]
+    "newOperators": [
+      {
+        "name": "matt-yubikey-024d6027",
+        "publicKey": "0456aa7aa78a792d379031be5fdec2498e4e87d0aaef4bf0fd455eb506e137607499066b15d12f5a8af609c791b0fb22b6a500f2d3502d12393ea5d614c14ab0840448187c001c65427a894257fa13434195741ce73b44e58abadaa7878cc214122d2ed81f95061cb968f6a5b66cb5f5235e3ead25769984a06297b343656c62cd13"
+      },
+      {
+        "name": "benny-yubikey-02496d0a",
+        "publicKey": "04340fed7fb87f514fed754e7151a335b9cae47dac1710bea68dd1221d6a0a748189d8e3be5b11551996f18bcafb02e8595fcb864a948f103c03cf4ce9dc8a4f1504b70c00e992d1edb41f67e7ca8350d0a0f4fd0deeca6a9059b855bdfbb6f00b8cf5daa15cb765ce16eda026777b4894ea42c8c43a672909ffcfef69301e7087df"
+      },
+      {
+        "name": "jay-yubikey-023c45bb",
+        "publicKey": "0431434348a77d1b76b42b8b5e6cf8fb605245a8b9c8bd3c9ed4e30989d3397077f18e2beaee78b60c6e0f4cba0d238ac7fe721feab6b4b68f3e8739e984eb8b63045495c972a2972f96c490193988eb0fc0013d77910553a921797ba0dcabbe017af7c1d2d08cf7823e33f06b2c5a42e46d38b8cb5f1e61fbe1336f0eb0c9f3dc8c"
+      }
+    ],
+    "existingOperatorIds": []
   },
   "shareSetId": null,
   "shareSetParams": {
     "name": "lygos-mint-attester-mainnet-shares",
     "threshold": 2,
-    "newOperators": [],
-    "existingOperatorIds": [
-      "REPLACE_WITH_OPERATOR_1_ID",
-      "REPLACE_WITH_OPERATOR_2_ID",
-      "REPLACE_WITH_OPERATOR_3_ID"
-    ]
+    "newOperators": [
+      {
+        "name": "matt-yubikey-024d6027",
+        "publicKey": "0456aa7aa78a792d379031be5fdec2498e4e87d0aaef4bf0fd455eb506e137607499066b15d12f5a8af609c791b0fb22b6a500f2d3502d12393ea5d614c14ab0840448187c001c65427a894257fa13434195741ce73b44e58abadaa7878cc214122d2ed81f95061cb968f6a5b66cb5f5235e3ead25769984a06297b343656c62cd13"
+      },
+      {
+        "name": "benny-yubikey-02496d0a",
+        "publicKey": "04340fed7fb87f514fed754e7151a335b9cae47dac1710bea68dd1221d6a0a748189d8e3be5b11551996f18bcafb02e8595fcb864a948f103c03cf4ce9dc8a4f1504b70c00e992d1edb41f67e7ca8350d0a0f4fd0deeca6a9059b855bdfbb6f00b8cf5daa15cb765ce16eda026777b4894ea42c8c43a672909ffcfef69301e7087df"
+      },
+      {
+        "name": "jay-yubikey-023c45bb",
+        "publicKey": "0431434348a77d1b76b42b8b5e6cf8fb605245a8b9c8bd3c9ed4e30989d3397077f18e2beaee78b60c6e0f4cba0d238ac7fe721feab6b4b68f3e8739e984eb8b63045495c972a2972f96c490193988eb0fc0013d77910553a921797ba0dcabbe017af7c1d2d08cf7823e33f06b2c5a42e46d38b8cb5f1e61fbe1336f0eb0c9f3dc8c"
+      }
+    ],
+    "existingOperatorIds": []
   },
   "dangerousEnableDebugModeDeployments": false
 }
