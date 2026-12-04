@@ -21,13 +21,20 @@ The oracle keys need one ceremony per quarter that a market matures in. The Dece
 
 - Keep `quorum_key.json` and `quorum_key_metadata.json` out of every repository. Back up the metadata file in three agreed places. It holds the encrypted shares, and losing it means a new app and a new `Verifier`.
 - An app cannot be edited after `tvc app create`, and a deleted app name stays reserved. Have a second person check the app config before you run it.
-- Every `tvc` command runs against the production profile: `tvc org switch` to `Lygos - production` first.
+- Every `tvc` command runs against the production org. Log in first with `tvc login --org e66cb998-fcf8-4ff0-8339-58e54fab4309`.
 
 ## Phase A: create the app (this unblocks the contracts deploy)
 
-**A1. Operator IDs.** Jay, Benny and Matt each registered a YubiKey operator with `tvc operator create --kind yubikey --serial <hex serial>`. Copy the three operator IDs from the dashboard. They are not the Turnkey user IDs.
+**A1. Operators.** Matt, Jay and Benny each create a YubiKey operator, with the YubiKey plugged in:
 
-**A2. Quorum key.** On one machine, outside the repository:
+```bash
+tvc keys refresh-yubikey   # caches serial and public_key under [[yubikeys]] in ~/.config/turnkey/tvc.config.toml
+tvc operator create --kind yubikey --serial <hex serial>
+```
+
+`create` prints the operator ID, which is not the Turnkey user ID. The dashboard has no operator list; the Activity Log records each `Create TVC Operator`. Under the 2/3 root quorum, the activity may wait under Activity Log → Pending for a second root user's approval. Collect each operator's ID and YubiKey `public_key`.
+
+**A2. Quorum key.** On one machine, outside the repository. Write the template, then set `"shares": 3`, keep `"threshold": 2`, and list all three YubiKey public keys in `operatorPublicKeys`:
 
 ```bash
 tvc keys init-local-quorum-key -o ~/lygos-quorum/quorum_key.json
@@ -35,7 +42,7 @@ tvc keys generate-local-quorum-key -c ~/lygos-quorum/quorum_key.json \
   --quorum-key-metadata-out ~/lygos-quorum/quorum_key_metadata.json
 ```
 
-Back up `quorum_key_metadata.json` in the three agreed places before going on.
+Back up `quorum_key_metadata.json` in the three agreed places before going on, and give each operator a copy: they need it to provision (B3).
 
 **A3. App config.** In `tvc-configs/app.mint-attester.mainnet.json`, set `quorumPublicKey` and put the three operator IDs in both `manifestSetParams.existingOperatorIds` and `shareSetParams.existingOperatorIds`. Both thresholds stay 2. A second person checks the file, then:
 
