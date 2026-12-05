@@ -105,7 +105,7 @@ Build the image with `make out/mint-attester/index.json`. CI publishes it as `gh
 | Branch | Environment | Bitcoin network | TVC app config | Release config | Who approves |
 |---|---|---|---|---|---|
 | `dev` | staging | mutinynet (signet) | `app.mint-attester.staging.json` | `release.mint-attester.staging.json` | hosted operators, automatic |
-| `master` | production | mainnet | `app.mint-attester.mainnet.json` | `release.mint-attester.mainnet.json` | two YubiKey operators, by hand |
+| `master` | production | mainnet | `app.mint-attester.mainnet.json` | `release.mint-attester.mainnet.json` | two of three YubiKey operators, by hand (`just`) |
 
 Staging on Mutinynet is the one test enclave. It pins a Fordefi funding key like mainnet, and differs only in its network and `--allow-insecure-network`. Both run `--min-confirmations 1`. There is no testnet4 attester; the old `mint-attester-testnet4` app was deleted on 2026-11-05.
 

@@ -32,7 +32,7 @@ approval_hint() {
 root_activity() {
   local out
   if out=$(tvcj "$@" 2>&1); then echo "$out"; return; fi
-  approval_hint "$out" && exit 0
+  approval_hint "$out" >&2 && exit 0  # stderr: callers discard stdout
   die "$out"
 }
 
@@ -75,14 +75,21 @@ cmd_next() {
   # Turnkey answers 404 for an app that has never had a deployment.
   deployments=$(tvcj app status --app-id "$APP_ID" 2>/dev/null | jq -r '.deployments[]?.deploymentId' || true)
   for id in $deployments; do
-    [ "$id" = "$live" ] && continue
-    local st valid threshold approved
+    local st valid threshold approved ready desired
     st=$(tvcj deploy status --deploy-id "$id")
     [ "$(jq -r .markedForDeletion <<<"$st")" = true ] && continue
-    pending=1
+    # Only a deployment of the committed config is pending. Older ones (the previous live one after
+    # a release) don't match it, so just never points at them and never suggests a rollback.
+    [ "$(jq -r .pivotContainer.url <<<"$st")" = "$(jq -r .pivotContainerImageUrl "$DEPLOY_CFG")" ] || continue
+    [ "$(jq -c .pivotContainer.args <<<"$st")" = "$(jq -c .pivotArgs "$DEPLOY_CFG")" ] || continue
     valid=$(jq -r '.manifestApprovals.validCount // 0' <<<"$st")
     threshold=$(jq -r '.manifestApprovals.threshold // 2' <<<"$st")
     approved=$(jq -r '[.manifestApprovals.approvals[]? | select(.verdict == "valid") | .operatorId] | join(" ")' <<<"$st")
+    ready=0; desired=1
+    read -r ready desired < <(tvcj app status --app-id "$APP_ID" | jq -r --arg id "$id" '.deployments[] | select(.deploymentId == $id) | "\(.replicas.ready) \(.replicas.desired)"') || true
+    # Turnkey makes an app's first deployment live at once, before approvals: live alone isn't done.
+    [ "$id" = "$live" ] && [ "$valid" -ge "$threshold" ] && [ "${ready:-0}" -ge "${desired:-1}" ] && continue
+    pending=1
     echo "Deployment $id: $valid of $threshold approvals"
     if [ "$valid" -lt "$threshold" ]; then
       local waiting=""
@@ -90,15 +97,11 @@ cmd_next() {
         [ -n "$oid" ] && ! grep -q "$oid" <<<"$approved" && waiting="$waiting $name"
       done <<<"$OPERATORS"
       next "One of:$waiting runs: just approve $id"
+    elif [ "${ready:-0}" -lt "${desired:-1}" ]; then
+      echo "  approved; the enclave needs two shares (${ready:-0}/${desired:-?} replicas ready)"
+      next "Each approver who hasn't yet runs: just provision $id"
     else
-      local ready desired
-      read -r ready desired < <(tvcj app status --app-id "$APP_ID" | jq -r --arg id "$id" '.deployments[] | select(.deploymentId == $id) | "\(.replicas.ready) \(.replicas.desired)"')
-      if [ "$ready" -lt "$desired" ]; then
-        echo "  approved; the enclave needs two shares ($ready/$desired replicas ready)"
-        next "Each approver who hasn't yet runs: just provision $id"
-      else
-        next "Any operator runs: just live $id"
-      fi
+      next "Any operator runs: just live $id"
     fi
   done
   [ "$pending" = 1 ] && return
@@ -177,7 +180,7 @@ cmd_approve() {
   cmd_check "$id"
   s=$(my_serial)
   echo; echo "Approving as $(op_name "$s") (YubiKey $s). Touch the key when it blinks."
-  tvc deploy approve --deploy-id "$id" --serial "$s" --operator-id "$(op_id "$s")"
+  tvc deploy approve --deploy-id "$id" --serial "$s"  # tvc rejects --operator-id together with --serial
   if [ "$(tvcj deploy status --deploy-id "$id" | jq -r '.manifestApprovals.quorumReached')" = true ]; then
     cmd_provision "$id"
   else
@@ -210,10 +213,11 @@ cmd_provision() {
 cmd_live() {
   local id=${1:?usage: just live <deployment id>} prev ready desired
   login
-  read -r ready desired < <(tvcj app status --app-id "$APP_ID" | jq -r --arg id "$id" '.deployments[] | select(.deploymentId == $id) | "\(.replicas.ready) \(.replicas.desired)"')
+  read -r ready desired < <(tvcj app status --app-id "$APP_ID" | jq -r --arg id "$id" '.deployments[] | select(.deploymentId == $id) | "\(.replicas.ready) \(.replicas.desired)"') || true
   [ "${ready:-0}" -ge "${desired:-1}" ] || die "$id has ${ready:-0}/${desired:-?} replicas ready; it needs two shares first (just provision $id)"
   prev=$(live_id)
-  root_activity app set-live-deploy --deploy-id "$id" >/dev/null
+  # Turnkey makes an app's first deployment live by itself and refuses to set it live again.
+  if [ "$prev" = "$id" ]; then prev=""; else root_activity app set-live-deploy --deploy-id "$id" >/dev/null; fi
   for _ in $(seq 1 18); do curl -fsS --max-time 10 "$HEALTH_URL" >/dev/null 2>&1 && break; sleep 10; done
   curl -fsS --max-time 10 "$HEALTH_URL" >/dev/null || die "$id is live but $HEALTH_URL fails.${prev:+ Roll back: just live $prev}"
   ok "$id is live and healthy"
