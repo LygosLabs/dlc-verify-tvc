@@ -15,15 +15,15 @@ next:
 
 # Fordefi Midnight DLC Signer public_key_compressed, base64 as Fordefi shows it (or hex)
 set-funding-key key:
-    @{{m}} set-funding-key {{key}}
+    @{{m}} set-funding-key {{quote(key)}}
 
 # One quarter's oracle key from its CRE keygen ceremony, e.g. just set-oracle-key 2027Q1 <xonly>
 set-oracle-key quarter xonly:
-    @{{m}} set-oracle-key {{quarter}} {{xonly}}
+    @{{m}} set-oracle-key {{quote(quarter)}} {{quote(xonly)}}
 
 # Image and executable digests from the stagex job summary (the build staging runs)
 set-image image exe:
-    @{{m}} set-image {{image}} {{exe}}
+    @{{m}} set-image {{quote(image)}} {{quote(exe)}}
 
 # --- Release (Matt, only if CI didn't create the deployment) ---
 
@@ -35,19 +35,19 @@ release:
 
 # Compare a deployment with the reviewed config: ✅ or ❌, nothing to read
 check id:
-    @{{m}} check {{id}}
+    @{{m}} check {{quote(id)}}
 
 # check, then approve with your YubiKey, then provision your share once two have approved
 approve id:
-    @{{m}} approve {{id}}
+    @{{m}} approve {{quote(id)}}
 
 # Post your share to an approved deployment (approve does this for the second approver)
 provision id:
-    @{{m}} provision {{id}}
+    @{{m}} provision {{quote(id)}}
 
 # Switch traffic to a provisioned deployment and health-check it (also the rollback command)
 live id:
-    @{{m}} live {{id}}
+    @{{m}} live {{quote(id)}}
 
 # --- Quorum key metadata (the encrypted shares) ---
 

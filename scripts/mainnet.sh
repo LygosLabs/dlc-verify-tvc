@@ -3,9 +3,9 @@
 # next step and who runs it. Facts (org, app, operators, 1Password item) are in tvc-configs/mainnet.env.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-source "${MAINNET_ENV:-tvc-configs/mainnet.env}"  # override only to dry-run against staging
+source tvc-configs/mainnet.env
 
-DEPLOY_CFG=${DEPLOY_CFG:-tvc-configs/deploy.mint-attester.mainnet.json}
+DEPLOY_CFG=tvc-configs/deploy.mint-attester.mainnet.json
 APP_CFG=tvc-configs/app.mint-attester.mainnet.json
 METADATA="$QUORUM_DIR/quorum_key_metadata.json"
 HEALTH_URL="https://app-${APP_ID}.app.turnkey.cloud/health"
@@ -53,10 +53,10 @@ my_serial() {
 placeholders() { jq -r '.pivotArgs | to_entries[] | select(.value | test("REPLACE_WITH")) | .key' "$DEPLOY_CFG"; }
 set_arg() { # flag value
   local tmp; tmp=$(mktemp)
-  jq --arg f "$1" --arg v "$2" '(.pivotArgs | index($f)) as $i | .pivotArgs[$i + 1] = $v' "$DEPLOY_CFG" >"$tmp"
+  jq --arg f "$1" --arg v "$2" '(.pivotArgs | index($f) // error("\($f) missing from pivotArgs")) as $i | .pivotArgs[$i + 1] = $v' "$DEPLOY_CFG" >"$tmp"
   mv "$tmp" "$DEPLOY_CFG"
 }
-arg() { jq -r --arg f "$1" '(.pivotArgs | index($f)) as $i | .pivotArgs[$i + 1]' "$DEPLOY_CFG"; }
+arg() { jq -r --arg f "$1" '(.pivotArgs | index($f) // error("\($f) missing from pivotArgs")) as $i | .pivotArgs[$i + 1]' "$DEPLOY_CFG"; }
 
 live_id() { tvcj app list | jq -r --arg id "$APP_ID" '.apps[] | select(.id == $id) | .liveDeploymentId // empty'; }
 
@@ -254,11 +254,11 @@ cmd_fetch_metadata() {
   local tmp; tmp=$(mktemp)
   op document get "$OP_ITEM" --vault "$OP_VAULT" --out-file "$tmp" --force >/dev/null \
     || die "couldn't read \"$OP_ITEM\" from 1Password vault \"$OP_VAULT\". Run: op signin (and check you can see that vault)"
+  ( check_metadata "$tmp" ) || { rm -f "$tmp"; die "the 1Password copy isn't this app's quorum key metadata. Not installing it"; }
   if [ -f "$METADATA" ] && ! cmp -s "$tmp" "$METADATA"; then
     rm -f "$tmp"; die "$METADATA already exists and differs from 1Password. Not overwriting it"
   fi
   mv "$tmp" "$METADATA"; chmod 600 "$METADATA"
-  check_metadata "$METADATA"
   ok "quorum key metadata at $METADATA"
 }
 
@@ -266,14 +266,21 @@ cmd_backup_metadata() {
   [ -f "$METADATA" ] || die "no $METADATA on this machine"
   check_metadata "$METADATA"
   chmod 600 "$METADATA"
-  local tmp; tmp=$(mktemp)
-  if op document get "$OP_ITEM" --vault "$OP_VAULT" --out-file "$tmp" --force >/dev/null 2>&1; then
+  local tmp items; tmp=$(mktemp)
+  # A failed lookup (signed out, locked, offline) must stop here, not read as "absent" and duplicate.
+  items=$(op item list --vault "$OP_VAULT" --categories Document --format json) \
+    || die "couldn't list 1Password vault \"$OP_VAULT\". Run: op signin"
+  if [ "$(jq --arg t "$OP_ITEM" '[.[] | select(.title == $t)] | length' <<<"$items")" -gt 0 ]; then
+    op document get "$OP_ITEM" --vault "$OP_VAULT" --out-file "$tmp" --force >/dev/null || die "couldn't read \"$OP_ITEM\" from 1Password"
     cmp -s "$tmp" "$METADATA" && { rm -f "$tmp"; ok "already in 1Password ($OP_VAULT / $OP_ITEM)"; return; }
     rm -f "$tmp"
     die "1Password already holds a DIFFERENT \"$OP_ITEM\". Not overwriting it; sort out which is right first"
   fi
   rm -f "$tmp"
   op document create "$METADATA" --title "$OP_ITEM" --vault "$OP_VAULT" >/dev/null
+  op document get "$OP_ITEM" --vault "$OP_VAULT" --out-file "$tmp" --force >/dev/null && cmp -s "$tmp" "$METADATA" \
+    || { rm -f "$tmp"; die "the 1Password copy doesn't read back identical; check the item by hand"; }
+  rm -f "$tmp"
   ok "backed up to 1Password ($OP_VAULT / $OP_ITEM)"
   next "Jay and Benny each run: just fetch-metadata"
 }
