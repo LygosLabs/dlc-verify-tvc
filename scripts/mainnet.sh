@@ -266,21 +266,21 @@ cmd_backup_metadata() {
   [ -f "$METADATA" ] || die "no $METADATA on this machine"
   check_metadata "$METADATA"
   chmod 600 "$METADATA"
-  local tmp items; tmp=$(mktemp)
+  local items id
+  TMP=$(mktemp); trap 'rm -f "$TMP"' EXIT  # removed on every exit, die included
   # A failed lookup (signed out, locked, offline) must stop here, not read as "absent" and duplicate.
   items=$(op item list --vault "$OP_VAULT" --categories Document --format json) \
     || die "couldn't list 1Password vault \"$OP_VAULT\". Run: op signin"
   if [ "$(jq --arg t "$OP_ITEM" '[.[] | select(.title == $t)] | length' <<<"$items")" -gt 0 ]; then
-    op document get "$OP_ITEM" --vault "$OP_VAULT" --out-file "$tmp" --force >/dev/null || die "couldn't read \"$OP_ITEM\" from 1Password"
-    cmp -s "$tmp" "$METADATA" && { rm -f "$tmp"; ok "already in 1Password ($OP_VAULT / $OP_ITEM)"; return; }
-    rm -f "$tmp"
+    op document get "$OP_ITEM" --vault "$OP_VAULT" --out-file "$TMP" --force >/dev/null || die "couldn't read \"$OP_ITEM\" from 1Password"
+    cmp -s "$TMP" "$METADATA" && { ok "already in 1Password ($OP_VAULT / $OP_ITEM)"; return; }
     die "1Password already holds a DIFFERENT \"$OP_ITEM\". Not overwriting it; sort out which is right first"
   fi
-  rm -f "$tmp"
-  op document create "$METADATA" --title "$OP_ITEM" --vault "$OP_VAULT" >/dev/null
-  op document get "$OP_ITEM" --vault "$OP_VAULT" --out-file "$tmp" --force >/dev/null && cmp -s "$tmp" "$METADATA" \
-    || { rm -f "$tmp"; die "the 1Password copy doesn't read back identical; check the item by hand"; }
-  rm -f "$tmp"
+  id=$(op document create "$METADATA" --title "$OP_ITEM" --vault "$OP_VAULT" --format json | jq -r '.uuid // .id')
+  op document get "$id" --vault "$OP_VAULT" --out-file "$TMP" --force >/dev/null \
+    || die "created item $id but couldn't read it back. It's probably fine: run just backup-metadata again to compare"
+  cmp -s "$TMP" "$METADATA" \
+    || die "item $id doesn't match $METADATA. Delete it (op item delete $id --vault \"$OP_VAULT\") and run just backup-metadata again"
   ok "backed up to 1Password ($OP_VAULT / $OP_ITEM)"
   next "Jay and Benny each run: just fetch-metadata"
 }
