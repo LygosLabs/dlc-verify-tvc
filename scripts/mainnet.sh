@@ -267,19 +267,23 @@ cmd_backup_metadata() {
   check_metadata "$METADATA"
   chmod 600 "$METADATA"
   local items id
-  TMP=$(mktemp); trap 'rm -f "$TMP"' EXIT  # removed on every exit, die included
+  # Global (not local) so the trap can still see it after the function returns; unique name, not $TMP.
+  BACKUP_TMP=$(mktemp); trap 'rm -f "$BACKUP_TMP"' EXIT INT TERM HUP
   # A failed lookup (signed out, locked, offline) must stop here, not read as "absent" and duplicate.
   items=$(op item list --vault "$OP_VAULT" --categories Document --format json) \
     || die "couldn't list 1Password vault \"$OP_VAULT\". Run: op signin"
   if [ "$(jq --arg t "$OP_ITEM" '[.[] | select(.title == $t)] | length' <<<"$items")" -gt 0 ]; then
-    op document get "$OP_ITEM" --vault "$OP_VAULT" --out-file "$TMP" --force >/dev/null || die "couldn't read \"$OP_ITEM\" from 1Password"
-    cmp -s "$TMP" "$METADATA" && { ok "already in 1Password ($OP_VAULT / $OP_ITEM)"; return; }
+    op document get "$OP_ITEM" --vault "$OP_VAULT" --out-file "$BACKUP_TMP" --force >/dev/null || die "couldn't read \"$OP_ITEM\" from 1Password"
+    cmp -s "$BACKUP_TMP" "$METADATA" && { ok "already in 1Password ($OP_VAULT / $OP_ITEM)"; return; }
     die "1Password already holds a DIFFERENT \"$OP_ITEM\". Not overwriting it; sort out which is right first"
   fi
-  id=$(op document create "$METADATA" --title "$OP_ITEM" --vault "$OP_VAULT" --format json | jq -r '.uuid // .id')
-  op document get "$id" --vault "$OP_VAULT" --out-file "$TMP" --force >/dev/null \
-    || die "created item $id but couldn't read it back. It's probably fine: run just backup-metadata again to compare"
-  cmp -s "$TMP" "$METADATA" \
+  id=$(op document create "$METADATA" --title "$OP_ITEM" --vault "$OP_VAULT" --format json) \
+    || die "couldn't create \"$OP_ITEM\" in vault \"$OP_VAULT\". Run: op signin"
+  id=$(jq -r '.uuid // .id // empty' <<<"$id")
+  [ -n "$id" ] || die "op created \"$OP_ITEM\" but returned no item id. Check the vault by hand"
+  op document get "$id" --vault "$OP_VAULT" --out-file "$BACKUP_TMP" --force >/dev/null \
+    || die "created item $id but couldn't read it back to verify it. Rerun just backup-metadata: \"already in 1Password\" means it's good; \"DIFFERENT\" means delete it (op item delete $id --vault \"$OP_VAULT\") and rerun"
+  cmp -s "$BACKUP_TMP" "$METADATA" \
     || die "item $id doesn't match $METADATA. Delete it (op item delete $id --vault \"$OP_VAULT\") and run just backup-metadata again"
   ok "backed up to 1Password ($OP_VAULT / $OP_ITEM)"
   next "Jay and Benny each run: just fetch-metadata"
