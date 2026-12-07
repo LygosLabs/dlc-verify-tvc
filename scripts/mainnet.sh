@@ -268,7 +268,7 @@ cmd_backup_metadata() {
   chmod 600 "$METADATA"
   local items id
   # Global (not local) so the trap can still see it after the function returns; unique name, not $TMP.
-  BACKUP_TMP=$(mktemp); trap 'rm -f "$BACKUP_TMP"' EXIT INT TERM HUP
+  BACKUP_TMP=$(mktemp); trap 'rm -f "$BACKUP_TMP"' EXIT; trap 'exit 130' INT TERM HUP  # a signal exits, which runs the cleanup
   # A failed lookup (signed out, locked, offline) must stop here, not read as "absent" and duplicate.
   items=$(op item list --vault "$OP_VAULT" --categories Document --format json) \
     || die "couldn't list 1Password vault \"$OP_VAULT\". Run: op signin"
