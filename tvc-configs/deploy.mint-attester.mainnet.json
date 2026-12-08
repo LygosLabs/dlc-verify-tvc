@@ -1,7 +1,7 @@
 {
   "appId": "d6e9c14f-754a-4efe-bfd7-0a04caa29f75",
   "qosVersion": "0.12.1",
-  "pivotContainerImageUrl": "ghcr.io/lygoslabs/mint-attester@sha256:ab08fbc5cd9feb867448627967833ca692f093c012c7c912e2b2f9df60519b6c",
+  "pivotContainerImageUrl": "ghcr.io/lygoslabs/mint-attester@sha256:a5aee67067be1013232745af73071686e0de2058420f2b7f657c64fe745e0df1",
   "pivotPath": "/tvc_app",
   "pivotArgs": [
     "--host",
@@ -17,7 +17,7 @@
     "--min-confirmations",
     "1"
   ],
-  "expectedPivotDigest": "135b40bb765d92d94f25a573685e38d97fc7b3457bdc1a39cd4e703a260b2920",
+  "expectedPivotDigest": "a502597cace23a3261063c98668ce00847fa9fdcb0d94769345646714820b811",
   "dangerousDeployDebugMode": false,
   "healthCheckType": "TVC_HEALTH_CHECK_TYPE_HTTP",
   "healthCheckPort": 3000,
