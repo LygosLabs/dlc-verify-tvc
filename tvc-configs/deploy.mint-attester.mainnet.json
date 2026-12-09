@@ -11,7 +11,7 @@
     "--network",
     "mainnet",
     "--lygos-funding-pubkey",
-    "03c77030efd9d5e67131c4b97f53173456f54f4679e2bf5ed097c90d23637e00da",
+    "02ea9bbfd4af63384cff654a8ae356bd0bf88a70fc1a111a6430b4a932ea6d523a",
     "--midnight-oracle-keys",
     "midnight-2026Q4-v1:34ae067f50c50bdcefd6df728e17650bfe83f6d1495bb9ed87db888af6b0bd87",
     "--min-confirmations",
