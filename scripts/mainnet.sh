@@ -265,7 +265,8 @@ cmd_approve() {
   interactive "if you were the second approver, just provision $id; otherwise one more operator runs just approve $id" \
     tvc deploy approve --deploy-id "$id" --serial "$s" || rc=$?
   [ "$rc" -eq 2 ] && { mark_sent "$id" approve "$s"; return; }
-  [ "$rc" -eq 0 ] || exit "$rc"
+  # script(1) already showed tvc's error on the terminal; say which step it was.
+  [ "$rc" -eq 0 ] || die "tvc deploy approve failed (exit $rc): its error is above. Nothing was approved."
   mark_sent "$id" approve "$s"
   if [ "$(tvcj deploy status --deploy-id "$id" | jq -r '.manifestApprovals.quorumReached')" = true ]; then
     cmd_provision "$id"
@@ -276,7 +277,7 @@ cmd_approve() {
 }
 
 cmd_provision() {
-  local id=${1:?usage: just provision <deployment id>} s tmp
+  local id=${1:?usage: just provision <deployment id>} s
   login
   s=$(my_serial)
   if replicas_ready "$id"; then
@@ -286,7 +287,10 @@ cmd_provision() {
   fi
   already_sent "$id" share "$s" && return
   ensure_metadata
-  tmp=$(mktemp -d)
+  # The re-encrypted share lands here: remove it however this ends (refusal, die, Ctrl-C). Global, not
+  # local, so the EXIT trap still sees it after the function returns.
+  SHARE_TMP=$(mktemp -d); trap 'rm -rf "$SHARE_TMP"' EXIT; trap 'exit 130' INT TERM HUP
+  local tmp=$SHARE_TMP
   echo "Waiting for the enclave to boot and post its attestation (up to 10 minutes)..."
   for _ in $(seq 1 30); do
     tvcj deploy provisioning-details --deploy-id "$id" --provision-bundle-out "$tmp/bundle.json" >/dev/null 2>&1 && break
@@ -299,7 +303,7 @@ cmd_provision() {
     --serial "$s" --re-encrypted-out "$tmp/share.json"
   local out
   if ! out=$(tvcj deploy post-share --re-encrypted-share "$tmp/share.json" --share-operator-id "$(op_id "$s")" 2>&1); then
-    approval_hint "$out" "when two shares are posted, just live $id" && { mark_sent "$id" share "$s"; rm -rf "$tmp"; return; }
+    approval_hint "$out" "when two shares are posted, just live $id" && { mark_sent "$id" share "$s"; return; }
     die "$out"
   fi
   mark_sent "$id" share "$s"
