@@ -17,7 +17,7 @@
     "--min-confirmations",
     "1",
     "--verifier",
-    "REPLACE_WITH_BASE_VERIFIER_ADDRESS"
+    "0x527d98376eed662c691ab9cc85ad6aaa163890ff"
   ],
   "expectedPivotDigest": "a502597cace23a3261063c98668ce00847fa9fdcb0d94769345646714820b811",
   "dangerousDeployDebugMode": false,
