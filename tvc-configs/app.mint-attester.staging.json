@@ -1,10 +1,10 @@
 {
-  "name": "mint-attester-testnet4",
-  "quorumPublicKey": "04ea976ac00e4334036813e52a8cf474b533f7819bf1555011f56844c085bee52d168a86ba83eb8f896957eee4841d92d72fe33b613d010d6ab6b74181b42383a204dcbb5539a883ac646dc41d9256e25bee9757910599e5471cfcb95454930793a5e015d7d71096f66606a31beb0b93ad61e56b7991a75108e8e205af8c9a2e71b6",
+  "name": "mint-attester-staging",
+  "quorumPublicKey": "04404e0ac97f28b7a54a6f20b909f033ad2fb2e577a31d91b94772de8722409a296ba1592dc9961dfebb204e2e6a53155c83e7ecb95251a0ea7eaae8b7cefbd8b004acbb56dd46d13f9b35e3c6932eb39cc4df761a27ddb778a24861e9f946abcf1c34d20f461cfecddc8d46fe70e46c73e5f984d850f42d531dc6fb9d1d2c2959fa",
   "enableEgress": false,
   "manifestSetId": null,
   "manifestSetParams": {
-    "name": "lygos-mint-attester-testnet4-operators",
+    "name": "lygos-mint-attester-staging-operators",
     "threshold": 2,
     "newOperators": [],
     "existingOperatorIds": [
@@ -15,7 +15,7 @@
   },
   "shareSetId": null,
   "shareSetParams": {
-    "name": "lygos-mint-attester-testnet4-shares",
+    "name": "lygos-mint-attester-staging-shares",
     "threshold": 2,
     "newOperators": [],
     "existingOperatorIds": [

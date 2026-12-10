@@ -11,13 +11,18 @@
     "--network",
     "mainnet",
     "--lygos-funding-pubkey",
-    "REPLACE_WITH_MIDNIGHT_LYGOS_FUNDING_PUBKEY",
-    "--oracle-pubkey",
-    "REPLACE_WITH_MIDNIGHT_ORACLE_XONLY_PUBKEY"
+    "REPLACE_WITH_MIDNIGHT_FORDEFI_FUNDING_PUBKEY",
+    "--midnight-oracle-keys",
+    "REPLACE_WITH_MIDNIGHT_ORACLE_KEYS",
+    "--min-confirmations",
+    "6",
+    "--verifier",
+    "REPLACE_WITH_BASE_VERIFIER_ADDRESS"
   ],
   "expectedPivotDigest": "REPLACE_WITH_TVC_APP_ELF_SHA256",
   "dangerousDeployDebugMode": false,
   "healthCheckType": "TVC_HEALTH_CHECK_TYPE_HTTP",
   "healthCheckPort": 3000,
-  "publicIngressPort": 3000
+  "publicIngressPort": 3000,
+  "replicas": 1
 }

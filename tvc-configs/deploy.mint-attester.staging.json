@@ -1,0 +1,27 @@
+{
+  "appId": "3aecfaa6-cbdc-4e50-acc8-9c4a6caeddaa",
+  "qosVersion": "0.12.1",
+  "pivotContainerImageUrl": "ghcr.io/lygoslabs/mint-attester@sha256:57a1a65824285fe07ef6b1c8c8a7dcf047bb34e3eb817db13c0379c211450906",
+  "pivotPath": "/tvc_app",
+  "pivotArgs": [
+    "--host",
+    "0.0.0.0",
+    "--port",
+    "3000",
+    "--network",
+    "mutinynet",
+    "--allow-insecure-network",
+    "--lygos-funding-pubkey",
+    "020534ae36fe65160956c546a2aeadc2bb7ada4f02940f24ca24a477374e512084",
+    "--midnight-oracle-keys",
+    "midnight-2026Q4-staging-v1:c1841c4172c4900dcaed46e8bbc77db1004851858f6ef762c69e4fa32aeb05eb,midnight-2027Q1-staging-v1:5ecf76355cd907951d0e4bdc9b1b6c922a43c1816c1442a96fcab028bdd9e6bb",
+    "--min-confirmations",
+    "1"
+  ],
+  "expectedPivotDigest": "430f79ad700ba4667590f11e62da9cc16009d9a589fdeff813cb8d31ea568e05",
+  "dangerousDeployDebugMode": false,
+  "healthCheckType": "TVC_HEALTH_CHECK_TYPE_HTTP",
+  "healthCheckPort": 3000,
+  "publicIngressPort": 3000,
+  "replicas": 1
+}

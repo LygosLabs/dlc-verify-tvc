@@ -5,7 +5,8 @@ on:
     tags:
       - "v*.*.*"
     branches:
-      - "main"
+      - "dev"
+      - "master"
     paths:
       - ".github/**"
       - "Cargo.lock"
@@ -14,6 +15,8 @@ on:
       - "images/**"
       - "Makefile"
       - "rust-toolchain.toml"
+      - "scripts/tvc-*.sh"
+      - "tvc-configs/**"
   workflow_dispatch: # Allows manual invocation
 
 jobs:
@@ -28,7 +31,7 @@ jobs:
     env:
       tags: >-
         sha-${{ github.sha }}
-        ${{ github.ref == format('refs/heads/{0}', 'main') && 'latest' || '' }}
+        ${{ github.ref == format('refs/heads/{0}', 'master') && 'latest' || '' }}
         ${{ github.event_name == 'push' && github.ref_name || '' }}
     strategy:
       matrix:
@@ -62,7 +65,8 @@ jobs:
           set -euo pipefail
           key_file="${RUNNER_TEMP}/qos.quorum.key"
           openssl rand -hex 32 > "${key_file}"
-          # Throwaway keys: the secp256k1 generator and its x coordinate.
+          # Throwaway pins: the fixture transcript's accepter key, so the request gets past the pin
+          # check, and the secp256k1 generator's x coordinate as the oracle for one quarter.
           docker run --rm -d \
             --name mint-attester-smoke \
             --entrypoint /tvc_app \
@@ -70,8 +74,8 @@ jobs:
             -v "${key_file}:/qos.quorum.key:ro" \
             "lygoslabs-dlc-verify-tvc/${{ matrix.target.name }}:latest" \
             --network regtest --allow-insecure-network \
-            --lygos-funding-pubkey 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 \
-            --oracle-pubkey 79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798
+            --lygos-funding-pubkey 02b381c3775262e25664f949a6ba5edbd94155743bd524212e238b6e003abb1598 \
+            --midnight-oracle-keys midnight-2026Q4-smoke-v1:79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798
           trap 'docker rm -f mint-attester-smoke >/dev/null 2>&1 || true' EXIT
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:3000/health >/dev/null; then
@@ -89,6 +93,7 @@ jobs:
                originator: "0x0000000000000000000000000000000000000000",
                controller: "0x0000000000000000000000000000000000000000",
                mintDeadline: 0, announcedAt: 0,
+               requestId: "00000000-0000-0000-0000-000000000000", liquidators: [],
                verifier: "0x0000000000000000000000000000000000000000"}' \
             crates/verifier-core/tests/fixtures/testnet-loan-118c9fc9.json > "${RUNNER_TEMP}/attest-request.json"
           status=$(curl --silent --output "${RUNNER_TEMP}/attest-response.json" --write-out '%{http_code}' \
@@ -180,6 +185,9 @@ jobs:
           echo "- **Container Image URL**: \`${container_url}@${container_digest}\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Executable path**: \`/tvc_app\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Expected Executable Digest**: \`${digest}\`" >> $GITHUB_STEP_SUMMARY
+          mkdir -p tvc-output
+          jq -n --arg image "${container_url}@${container_digest}" --arg digest "${digest}" \
+            '{containerImage: $image, executableSha256: $digest}' > tvc-output/${{ matrix.target.name }}.json
           # The release identity below describes the verifier only.
           if [ "${{ matrix.target.name }}" != "dlc-verify-tvc" ]; then exit 0; fi
           lock_digest=$(sha256sum Cargo.lock | awk '{print $1}')
@@ -207,6 +215,12 @@ jobs:
               deploymentIdentity: null,
               authorizationReady: false
             }' > release-output/release-manifest.json
+      - name: Upload TVC deployment details
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.target.name }}-tvc-${{ github.sha }}
+          path: tvc-output/${{ matrix.target.name }}.json
+          if-no-files-found: error
       - name: Upload release identity
         if: matrix.target.name == 'dlc-verify-tvc'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -214,3 +228,82 @@ jobs:
           name: ${{ matrix.target.name }}-release-identity-${{ github.sha }}
           path: release-output/release-manifest.json
           if-no-files-found: error
+
+  # Merging to dev rolls the staging enclave forward: the image is pinned by digest, the quorum key is
+  # the app's and does not change, so nothing on chain moves. Hosted operators approve and provision.
+  deploy-dev:
+    name: Deploy mint-attester to ${{ matrix.env }}
+    needs: images
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [staging]
+    concurrency:
+      group: tvc-release-${{ matrix.env }}
+      cancel-in-progress: false
+    environment: ${{ matrix.env }}
+    env:
+      TVC_ORG_ID: ${{ secrets.TVC_ORG_ID }}
+      TVC_API_KEY_PUBLIC: ${{ secrets.TVC_API_KEY_PUBLIC }}
+      TVC_API_KEY_PRIVATE: ${{ secrets.TVC_API_KEY_PRIVATE }}
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install tvc
+        uses: ./.github/actions/tvc-setup
+      - name: Download TVC deployment details
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mint-attester-tvc-${{ github.sha }}
+          path: tvc-output
+      - name: Release
+        run: |
+          scripts/tvc-release.sh "${{ matrix.env }}" \
+            "$(jq -r .containerImage tvc-output/mint-attester.json)" \
+            "$(jq -r .executableSha256 tvc-output/mint-attester.json)"
+
+  # Merging to master only creates the mainnet deployment. Two YubiKey operators approve it by hand.
+  deploy-mainnet:
+    name: Create mainnet mint-attester deployment
+    needs: images
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    environment: production
+    env:
+      TVC_ORG_ID: ${{ secrets.TVC_ORG_ID }}
+      TVC_API_KEY_PUBLIC: ${{ secrets.TVC_API_KEY_PUBLIC }}
+      TVC_API_KEY_PRIVATE: ${{ secrets.TVC_API_KEY_PRIVATE }}
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install tvc
+        uses: ./.github/actions/tvc-setup
+      - name: Download TVC deployment details
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mint-attester-tvc-${{ github.sha }}
+          path: tvc-output
+      - name: Create deployment
+        id: candidate
+        run: |
+          scripts/tvc-release.sh mainnet \
+            "$(jq -r .containerImage tvc-output/mint-attester.json)" \
+            "$(jq -r .executableSha256 tvc-output/mint-attester.json)"
+      - name: Notify Slack of pending production approval
+        if: steps.candidate.outputs.deployment_id != ''
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_PRODUCTION_RELEASE_WEBHOOK_URL }}
+          TVC_DEPLOYMENT_ID: ${{ steps.candidate.outputs.deployment_id }}
+          TVC_APP_ID: ${{ steps.candidate.outputs.app_id }}
+          TVC_MANIFEST_ID: ${{ steps.candidate.outputs.manifest_id }}
+          TVC_IMAGE: ${{ steps.candidate.outputs.image }}
+          TVC_EXECUTABLE_DIGEST: ${{ steps.candidate.outputs.executable_digest }}
+        run: python3 .github/scripts/notify-production-release.py

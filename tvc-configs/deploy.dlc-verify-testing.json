@@ -8,5 +8,6 @@
   "dangerousDeployDebugMode": false,
   "healthCheckType": "TVC_HEALTH_CHECK_TYPE_HTTP",
   "healthCheckPort": 3000,
-  "publicIngressPort": 3000
+  "publicIngressPort": 3000,
+  "replicas": 1
 }
