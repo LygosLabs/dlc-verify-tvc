@@ -30,6 +30,7 @@ approval_hint() {
   # The output also names the deployment and manifest; take the id that follows "activity".
   activity=$(grep -oiE "activity[^0-9a-f]{0,4}$uuid" <<<"$1" | grep -oE "$uuid" | tail -1)
   [ -n "$activity" ] || activity=$(grep -oE "$uuid" <<<"$1" | tail -1)
+  ACTIVITY=$activity
   next "Sent, and waiting for a second root user. Don't run it again: that makes a second pending activity.
    Another of Matt, Jay or Benny approves activity $activity:
    app.turnkey.com → org \"Lygos - production\" → Activity Log → Pending → Approve.
@@ -38,6 +39,26 @@ approval_hint() {
 
 # An interactive tvc command (manifest prompts, YubiKey PIN). script(1) keeps the terminal a TTY and
 # keeps a copy of the output, so a root-quorum refusal becomes the next step instead of an error.
+# Each approval or share is sent once per operator and deployment. A pending one isn't visible in
+# deploy status until the second root user approves it, so remember locally what was sent; a rerun
+# would only make a duplicate activity. FORCE=1 sends again (say, after a pending one was denied).
+SENT_DIR="$QUORUM_DIR/sent"
+sent_file() { echo "$SENT_DIR/$1.$2.$3"; }  # deployment, approve|share, serial
+mark_sent() { mkdir -p "$SENT_DIR"; echo "${ACTIVITY:-completed} $(date -u +%FT%TZ)" >"$(sent_file "$@")"; }
+already_sent() {
+  local f; f=$(sent_file "$@")
+  [ -z "${FORCE:-}" ] && [ -f "$f" ] || return 1
+  local activity; activity=$(cut -d' ' -f1 <"$f")
+  next "You already sent this ($2 for $1, at $(cut -d' ' -f2 <"$f")). Not sending a duplicate.
+   If it's waiting: another root user approves activity $activity at app.turnkey.com → Activity Log → Pending.
+   If it was denied and you need to send it again: FORCE=1 just $([ "$2" = share ] && echo provision || echo approve) $1"
+}
+replicas_ready() {
+  local ready desired
+  read -r ready desired < <(tvcj app status --app-id "$APP_ID" | jq -r --arg id "$1" '.deployments[]? | select(.deploymentId == $id) | "\(.replicas.ready) \(.replicas.desired)"') || true
+  [ "${ready:-0}" -ge "${desired:-1}" ] && [ "${ready:-0}" -gt 0 ]
+}
+
 # Said before each tvc step that signs with the YubiKey: tvc's prompt is easy to read as "touch the key".
 pin_notice() {
   echo
@@ -226,17 +247,26 @@ cmd_check() {
 }
 
 cmd_approve() {
-  local id=${1:?usage: just approve <deployment id>} s
+  local id=${1:?usage: just approve <deployment id>} s st
   cmd_check "$id"
   s=$(my_serial)
+  st=$(tvcj deploy status --deploy-id "$id")
+  if [ -z "${FORCE:-}" ] && jq -e --arg op "$(op_id "$s")" '[.manifestApprovals.approvals[]? | select(.verdict == "valid" and .operatorId == $op)] | length > 0' <<<"$st" >/dev/null; then
+    ok "$(op_name "$s") already approved $id"
+    if [ "$(jq -r .manifestApprovals.quorumReached <<<"$st")" = true ]; then cmd_provision "$id"
+    else next "One more operator runs: just approve $id"; fi
+    return
+  fi
+  already_sent "$id" approve "$s" && return
   echo; echo "Approving as $(op_name "$s") (YubiKey $s). Answer each manifest section; the PIN comes last."
   pin_notice "Approving"
   local rc=0
   # tvc rejects --operator-id together with --serial
   interactive "if you were the second approver, just provision $id; otherwise one more operator runs just approve $id" \
     tvc deploy approve --deploy-id "$id" --serial "$s" || rc=$?
-  [ "$rc" -eq 2 ] && return
+  [ "$rc" -eq 2 ] && { mark_sent "$id" approve "$s"; return; }
   [ "$rc" -eq 0 ] || exit "$rc"
+  mark_sent "$id" approve "$s"
   if [ "$(tvcj deploy status --deploy-id "$id" | jq -r '.manifestApprovals.quorumReached')" = true ]; then
     cmd_provision "$id"
   else
@@ -249,6 +279,12 @@ cmd_provision() {
   local id=${1:?usage: just provision <deployment id>} s tmp
   login
   s=$(my_serial)
+  if replicas_ready "$id"; then
+    ok "$id is already provisioned (its replicas are up): no share needed"
+    next "If it isn't live yet: just live $id"
+    return
+  fi
+  already_sent "$id" share "$s" && return
   ensure_metadata
   tmp=$(mktemp -d)
   echo "Waiting for the enclave to boot and post its attestation (up to 10 minutes)..."
@@ -263,9 +299,10 @@ cmd_provision() {
     --serial "$s" --re-encrypted-out "$tmp/share.json"
   local out
   if ! out=$(tvcj deploy post-share --re-encrypted-share "$tmp/share.json" --share-operator-id "$(op_id "$s")" 2>&1); then
-    approval_hint "$out" "when two shares are posted, just live $id" && return
+    approval_hint "$out" "when two shares are posted, just live $id" && { mark_sent "$id" share "$s"; rm -rf "$tmp"; return; }
     die "$out"
   fi
+  mark_sent "$id" share "$s"
   rm -rf "$tmp"
   ok "$(op_name "$s")'s share posted to $id"
   next "When two shares are posted, any operator runs: just live $id   (just shows where it stands)"
