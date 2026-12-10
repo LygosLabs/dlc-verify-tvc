@@ -26,7 +26,14 @@ just verify-config                                     # expect only ✅
 | 5 | Two of Matt, Jay, Benny | `just approve <id>`. It runs `just check <id>` first and stops on any ❌, then approves with your YubiKey, then posts your share once two have approved. The first approver runs `just provision <id>` after the second has approved |
 | 6 | Any operator | `just live <id>`. It switches traffic, checks `/health`, and prints the rollback command |
 
-If a step needs a second root user, the recipe says so: another of Matt, Jay or Benny approves the activity at app.turnkey.com → Activity Log → Pending, then you run `just` again.
+**Terminal or dashboard.** Two kinds of signing, and they don't substitute for each other:
+
+- **Terminal, with the YubiKey PIN:** each of the two operators runs `just approve <id>` and `just provision <id>` once. The YubiKey signs the manifest and decrypts that operator's share locally to re-encrypt it to the enclave; the Turnkey dashboard can do neither. When tvc asks for the PIV PIN, type it and press Enter, then touch the key.
+- **Dashboard, with a root-user login:** the production org needs a second root user for every activity, so each approval and each share the terminal sends waits as a pending activity. Another of Matt, Jay or Benny approves it at app.turnkey.com → Activity Log → Pending.
+
+**Run each command once.** A pending activity isn't visible in the deployment's status until it's approved, so a rerun used to send a duplicate (the first release ended with three approvals and several share activities). The recipes now remember what you sent, in `~/lygos-quorum/sent/`, and refuse to send it again; they also skip an approval Turnkey already counts and a share for a deployment that's already provisioned. If a pending activity was denied and you need to resend, run the command with `FORCE=1`.
+
+Turnkey makes an app's first deployment live by itself once it's provisioned; `just live` then only checks health.
 
 A new quarter's oracle key is a release with only step 2 changed. The app, its quorum key and the `Verifier` stay the same.
 

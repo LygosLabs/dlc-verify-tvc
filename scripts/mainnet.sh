@@ -23,11 +23,70 @@ login() {
 }
 
 # Root-quorum activities wait for a second root user. Say who does what instead of failing.
+# $1 is the command's output; $2, optional, is what to run once the activity is approved.
 approval_hint() {
-  grep -q approval_required <<<"$1" || return 1
-  next "Another root user (Matt, Jay or Benny) approves activity $(grep -oE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' <<<"$1" | head -1):
+  grep -qE 'approval_required|requires extra approvals' <<<"$1" || return 1
+  local uuid='[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' activity
+  # The output also names the deployment and manifest; take the id that follows "activity".
+  activity=$(grep -oiE "activity[^0-9a-f]{0,4}$uuid" <<<"$1" | grep -oE "$uuid" | tail -1)
+  [ -n "$activity" ] || activity=$(grep -oE "$uuid" <<<"$1" | tail -1)
+  ACTIVITY=${activity:--}
+  next "Sent, and waiting for a second root user. Don't run it again: that makes a second pending activity.
+   Another of Matt, Jay or Benny approves activity $activity:
    app.turnkey.com → org \"Lygos - production\" → Activity Log → Pending → Approve.
-   Then run: just"
+   Then: ${2:-just}"
+}
+
+# An interactive tvc command (manifest prompts, YubiKey PIN). script(1) keeps the terminal a TTY and
+# keeps a copy of the output, so a root-quorum refusal becomes the next step instead of an error.
+# Each approval or share is sent once per operator and deployment. A pending one isn't visible in
+# deploy status until the second root user approves it, so remember locally what was sent; a rerun
+# would only make a duplicate activity. FORCE=1 sends again (say, after a pending one was denied).
+SENT_DIR="$QUORUM_DIR/sent"
+sent_file() { echo "$SENT_DIR/$1.$2.$3"; }  # deployment, approve|share, serial
+# Records "pending <activity id>" when it waits for a second root user, "done -" when it completed.
+mark_sent() { mkdir -p "$SENT_DIR"; echo "$4 ${ACTIVITY:--} $(date -u +%FT%TZ)" >"$(sent_file "$1" "$2" "$3")"; }
+already_sent() {
+  local f; f=$(sent_file "$@")
+  [ -z "${FORCE:-}" ] && [ -f "$f" ] || return 1
+  local state activity at again
+  read -r state activity at <"$f"
+  again="FORCE=1 just $([ "$2" = share ] && echo provision || echo approve) $1"
+  if [ "$state" = done ]; then
+    next "You already sent this ($2 for $1, at $at) and Turnkey completed it. Nothing to send."
+    return 0
+  fi
+  if [ "$activity" = - ]; then activity="(id not captured: look for your $2 under Pending)"; fi
+  next "You already sent this ($2 for $1, at $at). Not sending a duplicate.
+   If it's waiting: another root user approves activity $activity at app.turnkey.com → Activity Log → Pending.
+   If it was denied and you need to send it again: $again"
+}
+replicas_ready() {
+  local ready desired
+  read -r ready desired < <(tvcj app status --app-id "$APP_ID" | jq -r --arg id "$1" '.deployments[]? | select(.deploymentId == $id) | "\(.replicas.ready) \(.replicas.desired)"') || true
+  [ "${ready:-0}" -ge "${desired:-1}" ] && [ "${ready:-0}" -gt 0 ]
+}
+
+# Said before each tvc step that signs with the YubiKey: tvc's prompt is easy to read as "touch the key".
+pin_notice() {
+  echo
+  echo "🔑 $1 signs with your YubiKey. When it shows \"YubiKey PIV PIN\":"
+  echo "   1. TYPE your PIV PIN and press Enter (nothing shows as you type). Touching alone does nothing."
+  echo "   2. Then touch the key each time it blinks."
+  echo "   Three wrong PINs lock the key's PIV applet; unlocking it needs the PUK."
+  echo
+}
+
+# Returns 2 when the activity is waiting for a second root user. The copy holds output only: the PIN
+# is not echoed.
+interactive() {
+  local hint=$1 log rc=0; shift
+  log=$(mktemp); chmod 600 "$log"
+  if [ "$(uname)" = Darwin ]; then script -q "$log" "$@" || rc=$?
+  else script -qec "$(printf '%q ' "$@")" "$log" || rc=$?; fi
+  if [ "$rc" -ne 0 ] && approval_hint "$(cat "$log")" "$hint"; then rc=2; fi
+  rm -f "$log"
+  return "$rc"
 }
 root_activity() {
   local out
@@ -112,7 +171,11 @@ cmd_next() {
     else bad "live deployment $live fails $HEALTH_URL"; fi
     next "Nothing pending. To ship: merge the dev → master release PR (CI creates the deployment), or Matt runs: just release"
   else
-    next "No deployment yet. Matt runs: just release"
+    # Turnkey lists no deployments for an app until one is provisioned, so a fresh, unapproved
+    # deployment of a first release is invisible here. Don't send anyone to create a second one.
+    next "Turnkey lists no provisioned deployment yet. If CI already made one (the Slack release notice and
+   the stagex run's \"Create mainnet mint-attester deployment\" job print its id), start with: just approve <id>
+   Otherwise Matt runs: just release"
   fi
 }
 
@@ -192,11 +255,27 @@ cmd_check() {
 }
 
 cmd_approve() {
-  local id=${1:?usage: just approve <deployment id>} s
+  local id=${1:?usage: just approve <deployment id>} s st
   cmd_check "$id"
   s=$(my_serial)
-  echo; echo "Approving as $(op_name "$s") (YubiKey $s). Touch the key when it blinks."
-  tvc deploy approve --deploy-id "$id" --serial "$s"  # tvc rejects --operator-id together with --serial
+  st=$(tvcj deploy status --deploy-id "$id")
+  if [ -z "${FORCE:-}" ] && jq -e --arg op "$(op_id "$s")" '[.manifestApprovals.approvals[]? | select(.verdict == "valid" and .operatorId == $op)] | length > 0' <<<"$st" >/dev/null; then
+    ok "$(op_name "$s") already approved $id"
+    if [ "$(jq -r .manifestApprovals.quorumReached <<<"$st")" = true ]; then cmd_provision "$id"
+    else next "One more operator runs: just approve $id"; fi
+    return
+  fi
+  already_sent "$id" approve "$s" && return
+  echo; echo "Approving as $(op_name "$s") (YubiKey $s). Answer each manifest section; the PIN comes last."
+  pin_notice "Approving"
+  local rc=0
+  # tvc rejects --operator-id together with --serial
+  interactive "if you were the second approver, just provision $id; otherwise one more operator runs just approve $id" \
+    tvc deploy approve --deploy-id "$id" --serial "$s" || rc=$?
+  [ "$rc" -eq 2 ] && { mark_sent "$id" approve "$s" pending; return; }
+  # script(1) already showed tvc's error on the terminal; say which step it was.
+  [ "$rc" -eq 0 ] || die "tvc deploy approve failed (exit $rc): its error is above. Nothing was approved."
+  ACTIVITY=- mark_sent "$id" approve "$s" done
   if [ "$(tvcj deploy status --deploy-id "$id" | jq -r '.manifestApprovals.quorumReached')" = true ]; then
     cmd_provision "$id"
   else
@@ -206,21 +285,39 @@ cmd_approve() {
 }
 
 cmd_provision() {
-  local id=${1:?usage: just provision <deployment id>} s tmp
+  local id=${1:?usage: just provision <deployment id>} s
   login
   s=$(my_serial)
+  # Ready replicas mean the quorum key is already reconstructed: QOS starts the app, and so its
+  # /health, only after enough shares are posted. Before that Turnkey doesn't even list the
+  # deployment in app status. (Being the live deployment is different: a first one is live at once.)
+  if replicas_ready "$id"; then
+    ok "$id is already provisioned (its replicas are up): no share needed"
+    next "If it isn't live yet: just live $id"
+    return
+  fi
+  already_sent "$id" share "$s" && return
   ensure_metadata
-  tmp=$(mktemp -d)
+  # The re-encrypted share lands here: remove it however this ends (refusal, die, Ctrl-C). Global, not
+  # local, so the EXIT trap still sees it after the function returns.
+  SHARE_TMP=$(mktemp -d); trap 'rm -rf "$SHARE_TMP"' EXIT; trap 'exit 130' INT TERM HUP
+  local tmp=$SHARE_TMP
   echo "Waiting for the enclave to boot and post its attestation (up to 10 minutes)..."
   for _ in $(seq 1 30); do
     tvcj deploy provisioning-details --deploy-id "$id" --provision-bundle-out "$tmp/bundle.json" >/dev/null 2>&1 && break
     sleep 20
   done
   [ -s "$tmp/bundle.json" ] || die "no provisioning bundle after 10 minutes. Is the deployment approved by two operators? Run: just"
-  echo "Re-encrypting your share to the enclave. Enter your PIN / touch the key if asked."
+  echo "Re-encrypting your share to the enclave."
+  pin_notice "Re-encrypting your share"
   tvc keys re-encrypt-local-share --quorum-key-metadata "$METADATA" --provision-bundle "$tmp/bundle.json" \
     --serial "$s" --re-encrypted-out "$tmp/share.json"
-  tvcj deploy post-share --re-encrypted-share "$tmp/share.json" --share-operator-id "$(op_id "$s")" >/dev/null
+  local out
+  if ! out=$(tvcj deploy post-share --re-encrypted-share "$tmp/share.json" --share-operator-id "$(op_id "$s")" 2>&1); then
+    approval_hint "$out" "when two shares are posted, just live $id" && { mark_sent "$id" share "$s" pending; return; }
+    die "$out"
+  fi
+  ACTIVITY=- mark_sent "$id" share "$s" done
   rm -rf "$tmp"
   ok "$(op_name "$s")'s share posted to $id"
   next "When two shares are posted, any operator runs: just live $id   (just shows where it stands)"
