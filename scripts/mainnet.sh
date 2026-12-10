@@ -65,7 +65,7 @@ cmd_next() {
   if grep -q REPLACE_WITH "$DEPLOY_CFG"; then
     echo "The deploy config still needs:"
     grep -q 'REPLACE_WITH.*FUNDING' "$DEPLOY_CFG" && echo "  - Matt: just set-funding-key <base64>   (Fordefi → Midnight DLC Signer → public_key_compressed)"
-    grep -q 'REPLACE_WITH.*VERIFIER' "$DEPLOY_CFG" && echo "  - Matt: just set-verifier <0x address>   (lygos-contracts deployments/8453.json → Verifier)"
+    grep -q 'REPLACE_WITH.*VERIFIER' "$DEPLOY_CFG" && echo "  - Matt: just set-verifier <0x address>   (lygos-contracts deployments/production.json → verifier)"
     grep -q 'REPLACE_WITH.*ORACLE' "$DEPLOY_CFG" && echo "  - Matt: just set-oracle-key <YYYYQn> <xonly>   (once per CRE keygen ceremony: 2026Q4, 2027Q1, 2027Q2)"
     next "Run those, then open a PR with $DEPLOY_CFG for Jay or Benny to review."
     return
@@ -141,9 +141,15 @@ cmd_set_oracle_key() {
 }
 
 cmd_set_verifier() {
-  local v=${1:?usage: just set-verifier <0x address>}
+  local v=${1:?usage: just set-verifier <0x checksummed address>}
+  [[ "$v" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "not an address (want 0x and 40 hex characters): $1"
+  # A typo here pins a dead address and costs a new 2-of-3 deployment, so insist on the EIP-55
+  # checksum as the deploy log prints it, not a lowercased copy.
+  command -v cast >/dev/null || die "cast (Foundry) is needed to check the address checksum"
+  [[ "$(cast to-check-sum-address "$v")" == "$v" ]] \
+    || die "checksum mismatch: paste the Verifier address exactly as the deploy log prints it ($(cast to-check-sum-address "$v") if this one is right)"
   v=$(tr 'A-F' 'a-f' <<<"$v")
-  [[ "$v" =~ ^0x[0-9a-f]{40}$ ]] || die "not an address (want 0x and 40 hex characters): $1"
+  [[ "$v" != 0x0000000000000000000000000000000000000000 ]] || die "the zero address is not a Verifier"
   set_arg --verifier "$v"
   ok "--verifier $v"
   cmd_next_hint

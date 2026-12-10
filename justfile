@@ -21,7 +21,7 @@ set-funding-key key:
 set-oracle-key quarter xonly:
     @{{m}} set-oracle-key {{quote(quarter)}} {{quote(xonly)}}
 
-# The Base Verifier contract address, from lygos-contracts deployments/8453.json
+# The Base Verifier contract address, checksummed, from lygos-contracts deployments/production.json
 set-verifier address:
     @{{m}} set-verifier {{quote(address)}}
 

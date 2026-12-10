@@ -20,7 +20,7 @@ just verify-config                                     # expect only ✅
 | Step | Who | Command |
 |---|---|---|
 | 1 | Matt | `just set-image <image sha256> <executable sha256>`, from the `stagex` job summary of the build staging runs |
-| 2 | Matt | `just set-oracle-key <YYYYQn> <xonly>`, once per keygen ceremony, and `just set-funding-key <base64>` the first time |
+| 2 | Matt | `just set-oracle-key <YYYYQn> <xonly>`, once per keygen ceremony, and `just set-funding-key <base64>` and `just set-verifier <checksummed address>` the first time |
 | 3 | Jay or Benny | Review the PR with the deploy config, then merge it, and the `dev` → `master` release PR |
 | 4 | CI | `stagex` on `master` creates the deployment and posts its ID to Slack. If it can't, Matt runs `just release` |
 | 5 | Two of Matt, Jay, Benny | `just approve <id>`. It runs `just check <id>` first and stops on any ❌, then approves with your YubiKey, then posts your share once two have approved. The first approver runs `just provision <id>` after the second has approved |

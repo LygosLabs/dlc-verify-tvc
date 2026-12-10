@@ -51,8 +51,10 @@ pub struct Config {
     /// how much work a forged lock costs; the `Verifier` contract may require more.
     pub min_confirmations: u32,
     /// The `Verifier` contract receipts are signed for. When set, a request naming any other
-    /// address is refused, so one lock gets one receipt signature rather than one per address a
-    /// caller makes up. Mainnet requires it (`main.rs`).
+    /// address is refused, so a caller cannot get a new digest for the same lock by making up a
+    /// Verifier address. The caller still picks how many confirming headers to send, and
+    /// `confirmations` is signed, so one lock can get one receipt per real block mined on top of
+    /// it. Mainnet requires it (`main.rs`).
     pub verifier: Option<[u8; 20]>,
 }
 
@@ -1253,7 +1255,7 @@ mod tests {
         assert!(error.contains("invalid requestId"), "{error}");
     }
 
-    /// With a Verifier pinned, a request for another address is refused before any other check;
+    /// With a Verifier pinned, a request for another address is refused before any DLC or SPV check;
     /// the pinned one gets through to the policy.
     #[test]
     fn refuses_a_verifier_other_than_the_pinned_one() {
