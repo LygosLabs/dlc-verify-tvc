@@ -38,6 +38,16 @@ approval_hint() {
 
 # An interactive tvc command (manifest prompts, YubiKey PIN). script(1) keeps the terminal a TTY and
 # keeps a copy of the output, so a root-quorum refusal becomes the next step instead of an error.
+# Said before each tvc step that signs with the YubiKey: tvc's prompt is easy to read as "touch the key".
+pin_notice() {
+  echo
+  echo "🔑 $1 signs with your YubiKey. When it shows \"YubiKey PIV PIN\":"
+  echo "   1. TYPE your PIV PIN and press Enter (nothing shows as you type). Touching alone does nothing."
+  echo "   2. Then touch the key each time it blinks."
+  echo "   Three wrong PINs lock the key's PIV applet; unlocking it needs the PUK."
+  echo
+}
+
 # Returns 2 when the activity is waiting for a second root user. The copy holds output only: the PIN
 # is not echoed.
 interactive() {
@@ -219,7 +229,8 @@ cmd_approve() {
   local id=${1:?usage: just approve <deployment id>} s
   cmd_check "$id"
   s=$(my_serial)
-  echo; echo "Approving as $(op_name "$s") (YubiKey $s). Touch the key when it blinks."
+  echo; echo "Approving as $(op_name "$s") (YubiKey $s). Answer each manifest section; the PIN comes last."
+  pin_notice "Approving"
   local rc=0
   # tvc rejects --operator-id together with --serial
   interactive "if you were the second approver, just provision $id; otherwise one more operator runs just approve $id" \
@@ -246,7 +257,8 @@ cmd_provision() {
     sleep 20
   done
   [ -s "$tmp/bundle.json" ] || die "no provisioning bundle after 10 minutes. Is the deployment approved by two operators? Run: just"
-  echo "Re-encrypting your share to the enclave. Enter your PIN / touch the key if asked."
+  echo "Re-encrypting your share to the enclave."
+  pin_notice "Re-encrypting your share"
   tvc keys re-encrypt-local-share --quorum-key-metadata "$METADATA" --provision-bundle "$tmp/bundle.json" \
     --serial "$s" --re-encrypted-out "$tmp/share.json"
   local out
