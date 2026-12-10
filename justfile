@@ -21,6 +21,10 @@ set-funding-key key:
 set-oracle-key quarter xonly:
     @{{m}} set-oracle-key {{quote(quarter)}} {{quote(xonly)}}
 
+# The Base Verifier contract address, from lygos-contracts deployments/8453.json
+set-verifier address:
+    @{{m}} set-verifier {{quote(address)}}
+
 # Image and executable digests from the stagex job summary (the build staging runs)
 set-image image exe:
     @{{m}} set-image {{quote(image)}} {{quote(exe)}}

@@ -50,6 +50,10 @@ pub struct Config {
     /// check proves work, not membership in the real chain, so this is the enclave's own floor on
     /// how much work a forged lock costs; the `Verifier` contract may require more.
     pub min_confirmations: u32,
+    /// The `Verifier` contract receipts are signed for. When set, a request naming any other
+    /// address is refused, so one lock gets one receipt signature rather than one per address a
+    /// caller makes up. Mainnet requires it (`main.rs`).
+    pub verifier: Option<[u8; 20]>,
 }
 
 /// Body of `POST /v1/attest`. Hex throughout; EVM values may carry a `0x` prefix.
@@ -164,6 +168,9 @@ pub fn attest(config: &Config, request: &AttestRequest) -> Result<Value, String>
             .collect::<Result<_, String>>()?,
     };
     let verifier = fixed("verifier", &request.verifier)?;
+    if config.verifier.is_some_and(|pinned| pinned != verifier) {
+        return Err("the receipt is for a Verifier other than the pinned one".to_owned());
+    }
 
     // The cheap checks first. Reconstruction allocates per outcome and hashes the funding
     // transaction per input, and a Midnight DLC has a handful of each, so an oversized one is
@@ -636,6 +643,7 @@ mod tests {
             key: SigningKey::from_slice(&[7; 32]).expect("key"),
             allow_insecure_network: false,
             min_confirmations: 1,
+            verifier: None,
         }
     }
 
@@ -1243,6 +1251,25 @@ mod tests {
         uppercase.request_id = REQUEST_ID.to_uppercase();
         let error = attest(&config, &uppercase).expect_err("not the canonical spelling");
         assert!(error.contains("invalid requestId"), "{error}");
+    }
+
+    /// With a Verifier pinned, a request for another address is refused before any other check;
+    /// the pinned one gets through to the policy.
+    #[test]
+    fn refuses_a_verifier_other_than_the_pinned_one() {
+        let (config, request) = fixture_request();
+        let other = Config {
+            verifier: Some([0x22; 20]),
+            ..config
+        };
+        let error = attest(&other, &request).expect_err("another verifier");
+        assert!(error.contains("other than the pinned one"), "{error}");
+        let pinned = Config {
+            verifier: Some([0x11; 20]),
+            ..other
+        };
+        let error = attest(&pinned, &request).expect_err("a testnet DLC is refused on mainnet");
+        assert!(error.contains("another Bitcoin network"), "{error}");
     }
 
     /// A DLC whose Lygos side is not the pinned key, or whose messages are larger than a Midnight

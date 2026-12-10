@@ -65,6 +65,7 @@ cmd_next() {
   if grep -q REPLACE_WITH "$DEPLOY_CFG"; then
     echo "The deploy config still needs:"
     grep -q 'REPLACE_WITH.*FUNDING' "$DEPLOY_CFG" && echo "  - Matt: just set-funding-key <base64>   (Fordefi → Midnight DLC Signer → public_key_compressed)"
+    grep -q 'REPLACE_WITH.*VERIFIER' "$DEPLOY_CFG" && echo "  - Matt: just set-verifier <0x address>   (lygos-contracts deployments/8453.json → Verifier)"
     grep -q 'REPLACE_WITH.*ORACLE' "$DEPLOY_CFG" && echo "  - Matt: just set-oracle-key <YYYYQn> <xonly>   (once per CRE keygen ceremony: 2026Q4, 2027Q1, 2027Q2)"
     next "Run those, then open a PR with $DEPLOY_CFG for Jay or Benny to review."
     return
@@ -136,6 +137,15 @@ cmd_set_oracle_key() {
   keys=$(tr ',' '\n' <<<"$cur" | grep -v "^midnight-$q-" | grep . ; echo "midnight-$q-v1:$x")
   set_arg --midnight-oracle-keys "$(sort <<<"$keys" | paste -sd, -)"
   ok "--midnight-oracle-keys $(arg --midnight-oracle-keys | sed -E 's/:([0-9a-f]{8})[0-9a-f]{56}/:\1…/g')"
+  cmd_next_hint
+}
+
+cmd_set_verifier() {
+  local v=${1:?usage: just set-verifier <0x address>}
+  v=$(tr 'A-F' 'a-f' <<<"$v")
+  [[ "$v" =~ ^0x[0-9a-f]{40}$ ]] || die "not an address (want 0x and 40 hex characters): $1"
+  set_arg --verifier "$v"
+  ok "--verifier $v"
   cmd_next_hint
 }
 
@@ -316,7 +326,7 @@ cmd_enclave_key() {
 
 c=${1:-next}; shift || true
 case "$c" in
-  next|check|approve|provision|live|release|verify-config|backup-metadata|fetch-metadata|enclave-key|set-funding-key|set-oracle-key|set-image)
+  next|check|approve|provision|live|release|verify-config|backup-metadata|fetch-metadata|enclave-key|set-funding-key|set-oracle-key|set-verifier|set-image)
     "cmd_${c//-/_}" "$@" ;;
   *) die "unknown command $c" ;;
 esac
