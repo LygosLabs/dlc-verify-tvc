@@ -42,6 +42,33 @@ struct Cli {
     /// At least 1: an unconfirmed lock is never attested.
     #[arg(long, default_value_t = 6, value_parser = clap::value_parser!(u32).range(1..))]
     min_confirmations: u32,
+    /// The `Verifier` contract address, 0x-prefixed hex. Receipts are signed only for it.
+    /// Required on mainnet.
+    #[arg(long, value_parser = parse_address)]
+    verifier: Option<[u8; 20]>,
+}
+
+fn parse_address(value: &str) -> Result<[u8; 20], String> {
+    let bytes = hex::decode(value.strip_prefix("0x").unwrap_or(value))
+        .map_err(|error| format!("not hex: {error}"))?;
+    let address: [u8; 20] = bytes
+        .try_into()
+        .map_err(|_| "an address is 20 bytes".to_owned())?;
+    if address == [0; 20] {
+        return Err("the zero address is not a Verifier".to_owned());
+    }
+    Ok(address)
+}
+
+/// Mainnet signs only for a pinned Verifier: without one, `verifier` would be the caller's to
+/// choose and each made-up address a new digest for the same lock.
+fn check_launch(cli: &Cli) -> Result<(), String> {
+    if cli.network == bitcoin::Network::Bitcoin && cli.verifier.is_none() {
+        return Err(
+            "mainnet needs --verifier: receipts are signed only for the pinned Verifier".to_owned(),
+        );
+    }
+    Ok(())
 }
 
 #[tokio::main]
@@ -53,6 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let cli = Cli::parse();
+    check_launch(&cli)?;
     let quorum_key = P256Pair::from_hex_file(cli.quorum_file)
         .map_err(|error| io::Error::other(format!("failed to load quorum key: {error:?}")))?;
     let app = router(Config {
@@ -62,6 +90,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         key: quorum_key.signing_key().clone(),
         allow_insecure_network: cli.allow_insecure_network,
         min_confirmations: cli.min_confirmations,
+        verifier: cli.verifier,
     });
 
     let address = format!("{}:{}", cli.host, cli.port);
@@ -74,7 +103,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
-    use super::Cli;
+    use super::{Cli, check_launch};
     use clap::{Parser, error::ErrorKind};
 
     const ORACLE_KEYS: &str =
@@ -107,6 +136,38 @@ mod tests {
             refused(&["--network", "mainnet", "--lygos-funding-pubkey", "02ab"]),
             ErrorKind::ValueValidation
         );
+    }
+
+    #[test]
+    fn verifier_is_a_20_byte_address() {
+        let pinned = ["--network", "mainnet", "--lygos-funding-pubkey", LYGOS];
+        let with = |verifier: &str| parse(&[&pinned[..], &["--verifier", verifier]].concat());
+        let address = format!("0x{}", "ab".repeat(20));
+        assert_eq!(
+            with(&address).expect("an address").verifier,
+            Some([0xab; 20])
+        );
+        assert_eq!(
+            with("0xabcd").expect_err("short").kind(),
+            ErrorKind::ValueValidation
+        );
+        let zero = format!("0x{}", "00".repeat(20));
+        assert_eq!(
+            with(&zero).expect_err("zero address").kind(),
+            ErrorKind::ValueValidation
+        );
+    }
+
+    #[test]
+    fn mainnet_refuses_to_launch_without_a_verifier() {
+        let mainnet = ["--network", "mainnet", "--lygos-funding-pubkey", LYGOS];
+        let unpinned = parse(&mainnet).expect("parses");
+        assert!(check_launch(&unpinned).is_err());
+        let address = format!("0x{}", "ab".repeat(20));
+        let pinned = parse(&[&mainnet[..], &["--verifier", &address]].concat()).expect("parses");
+        assert!(check_launch(&pinned).is_ok());
+        let staging = ["--network", "mutinynet", "--lygos-funding-pubkey", LYGOS];
+        assert!(check_launch(&parse(&staging).expect("parses")).is_ok());
     }
 
     #[test]

@@ -15,7 +15,9 @@
     "--midnight-oracle-keys",
     "REPLACE_WITH_MIDNIGHT_ORACLE_KEYS",
     "--min-confirmations",
-    "6"
+    "6",
+    "--verifier",
+    "REPLACE_WITH_BASE_VERIFIER_ADDRESS"
   ],
   "expectedPivotDigest": "REPLACE_WITH_TVC_APP_ELF_SHA256",
   "dangerousDeployDebugMode": false,
