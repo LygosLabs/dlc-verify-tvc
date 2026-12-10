@@ -30,7 +30,7 @@ approval_hint() {
   # The output also names the deployment and manifest; take the id that follows "activity".
   activity=$(grep -oiE "activity[^0-9a-f]{0,4}$uuid" <<<"$1" | grep -oE "$uuid" | tail -1)
   [ -n "$activity" ] || activity=$(grep -oE "$uuid" <<<"$1" | tail -1)
-  ACTIVITY=$activity
+  ACTIVITY=${activity:--}
   next "Sent, and waiting for a second root user. Don't run it again: that makes a second pending activity.
    Another of Matt, Jay or Benny approves activity $activity:
    app.turnkey.com → org \"Lygos - production\" → Activity Log → Pending → Approve.
@@ -44,14 +44,22 @@ approval_hint() {
 # would only make a duplicate activity. FORCE=1 sends again (say, after a pending one was denied).
 SENT_DIR="$QUORUM_DIR/sent"
 sent_file() { echo "$SENT_DIR/$1.$2.$3"; }  # deployment, approve|share, serial
-mark_sent() { mkdir -p "$SENT_DIR"; echo "${ACTIVITY:-completed} $(date -u +%FT%TZ)" >"$(sent_file "$@")"; }
+# Records "pending <activity id>" when it waits for a second root user, "done -" when it completed.
+mark_sent() { mkdir -p "$SENT_DIR"; echo "$4 ${ACTIVITY:--} $(date -u +%FT%TZ)" >"$(sent_file "$1" "$2" "$3")"; }
 already_sent() {
   local f; f=$(sent_file "$@")
   [ -z "${FORCE:-}" ] && [ -f "$f" ] || return 1
-  local activity; activity=$(cut -d' ' -f1 <"$f")
-  next "You already sent this ($2 for $1, at $(cut -d' ' -f2 <"$f")). Not sending a duplicate.
+  local state activity at again
+  read -r state activity at <"$f"
+  again="FORCE=1 just $([ "$2" = share ] && echo provision || echo approve) $1"
+  if [ "$state" = done ]; then
+    next "You already sent this ($2 for $1, at $at) and Turnkey completed it. Nothing to send."
+    return 0
+  fi
+  if [ "$activity" = - ]; then activity="(id not captured: look for your $2 under Pending)"; fi
+  next "You already sent this ($2 for $1, at $at). Not sending a duplicate.
    If it's waiting: another root user approves activity $activity at app.turnkey.com → Activity Log → Pending.
-   If it was denied and you need to send it again: FORCE=1 just $([ "$2" = share ] && echo provision || echo approve) $1"
+   If it was denied and you need to send it again: $again"
 }
 replicas_ready() {
   local ready desired
@@ -264,10 +272,10 @@ cmd_approve() {
   # tvc rejects --operator-id together with --serial
   interactive "if you were the second approver, just provision $id; otherwise one more operator runs just approve $id" \
     tvc deploy approve --deploy-id "$id" --serial "$s" || rc=$?
-  [ "$rc" -eq 2 ] && { mark_sent "$id" approve "$s"; return; }
+  [ "$rc" -eq 2 ] && { mark_sent "$id" approve "$s" pending; return; }
   # script(1) already showed tvc's error on the terminal; say which step it was.
   [ "$rc" -eq 0 ] || die "tvc deploy approve failed (exit $rc): its error is above. Nothing was approved."
-  mark_sent "$id" approve "$s"
+  ACTIVITY=- mark_sent "$id" approve "$s" done
   if [ "$(tvcj deploy status --deploy-id "$id" | jq -r '.manifestApprovals.quorumReached')" = true ]; then
     cmd_provision "$id"
   else
@@ -280,6 +288,9 @@ cmd_provision() {
   local id=${1:?usage: just provision <deployment id>} s
   login
   s=$(my_serial)
+  # Ready replicas mean the quorum key is already reconstructed: QOS starts the app, and so its
+  # /health, only after enough shares are posted. Before that Turnkey doesn't even list the
+  # deployment in app status. (Being the live deployment is different: a first one is live at once.)
   if replicas_ready "$id"; then
     ok "$id is already provisioned (its replicas are up): no share needed"
     next "If it isn't live yet: just live $id"
@@ -303,10 +314,10 @@ cmd_provision() {
     --serial "$s" --re-encrypted-out "$tmp/share.json"
   local out
   if ! out=$(tvcj deploy post-share --re-encrypted-share "$tmp/share.json" --share-operator-id "$(op_id "$s")" 2>&1); then
-    approval_hint "$out" "when two shares are posted, just live $id" && { mark_sent "$id" share "$s"; return; }
+    approval_hint "$out" "when two shares are posted, just live $id" && { mark_sent "$id" share "$s" pending; return; }
     die "$out"
   fi
-  mark_sent "$id" share "$s"
+  ACTIVITY=- mark_sent "$id" share "$s" done
   rm -rf "$tmp"
   ok "$(op_name "$s")'s share posted to $id"
   next "When two shares are posted, any operator runs: just live $id   (just shows where it stands)"
